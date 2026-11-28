@@ -141,18 +141,25 @@ ChaoxingSigner-iOS/
 
 ### 路线 B：只有 Windows（GitHub Actions 云编译 + Sideloadly 自签）
 
-1. 把 `ChaoxingSigner-iOS` 目录里的**全部内容**推到一个 GitHub 仓库（当作仓库根目录，`.github/workflows/build-ipa.yml` 已经在里面）
-2. 仓库页面 → Actions → 左侧 `build-ipa` → `Run workflow`
-3. 跑完（约 3–5 分钟）在该次运行底部下载 artifact `ChaoxingSigner-unsigned`，解压得到 `ChaoxingSigner-unsigned.ipa`
-4. Windows 上装 **iTunes**（或 Microsoft Store 的「Apple 设备」+「iCloud」）和 **Sideloadly**（sideloadly.io）
-5. 手机 USB 连电脑 → 打开 Sideloadly
-   - IPA 选 `ChaoxingSigner-unsigned.ipa`
-   - Apple ID 填自己的（会用于生成开发证书）
-   - 如果之前装过同 bundle id 的版本，先在 iOS 设置里删掉旧 App
-   - 点 Start，输入 Apple ID 密码（如开了双重认证，用「App 专用密码」）
-6. 装完在手机「设置 → 通用 → VPN与设备管理」信任开发者证书
+仓库已建好并跑通：<https://github.com/x18934098-design/cxsign-ios>（分支 `main`，工作流 `.github/workflows/build-ipa.yml`）。
 
-同样受 7 天限制：Sideloadly 勾选「Refresh periodically」并保持电脑开机，或到期重签一次。
+**第 1 步 拿到 ipa**，两种方式任选：
+
+- *免登录直链*（工作流成功后会推送）：<https://raw.githubusercontent.com/x18934098-design/cxsign-ios/build-artifacts/ChaoxingSigner-unsigned.ipa>
+- *Actions 页面*：仓库 → Actions → 最近一次绿色的 `build-ipa` → 页面底部 Artifacts → 下载 `ChaoxingSigner-unsigned-macos-15`（zip，解压即 ipa）
+- 想自己重跑：Actions → `build-ipa` → `Run workflow`。免费仓库排 macOS runner 有时要等十几分钟（`macos-15` 是 arm64、`macos-13` 是 Intel，矩阵里两个都会试，谁先拿到机器谁出包）
+
+**第 2 步 自签安装**：
+
+1. Windows 上装 **iTunes**（或 Microsoft Store 的「Apple 设备」+「iCloud」）和 **Sideloadly**（sideloadly.io）
+2. 手机 USB 连电脑 → 打开 Sideloadly
+   - IPA 选 `ChaoxingSigner-unsigned.ipa`
+   - Apple ID 填自己的（用于生成开发证书）
+   - 之前装过同 bundle id 的版本，先在手机上删掉旧 App
+   - 点 Start，输入 Apple ID 密码（开了双重认证就用「App 专用密码」）
+3. 装完在手机「设置 → 通用 → VPN与设备管理 → 开发者 App」里点信任
+
+免费 Apple ID 签名 **7 天有效**：Sideloadly 勾「Refresh periodically」并保持电脑开机，或到期重签一次。撞上「已达 3 个自签 App 上限」就删一个再签。
 
 ### 路线 C：租云 Mac（一个月几十块）
 
