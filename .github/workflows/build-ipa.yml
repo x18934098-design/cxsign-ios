@@ -99,7 +99,7 @@ jobs:
           git checkout -B ci-logs origin/ci-logs 2>/dev/null || git checkout -B ci-logs
           cp /tmp/"$OUT" "$OUT"
           git add -f "$OUT"
-          git commit -m "ci: ${{ matrix.os }} $(date -u +%Y%m%dT%H%M%SZ)" || true
+          git commit -m "ci: macos-15 $(date -u +%Y%m%dT%H%M%SZ)" || true
           git push -f origin ci-logs
 
       - name: 打包未签名 ipa
