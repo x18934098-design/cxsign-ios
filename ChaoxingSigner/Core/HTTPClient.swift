@@ -92,6 +92,35 @@ actor CookieVault {
         for c in snapshot() { map["\(c.domain)|\(c.name)"] = c }
         return Array(map.values).filter { !$0.isExpired }
     }
+
+    /// 把一条 `Set-Cookie` 收进 jar（`httpShouldSetCookies = false` 时自己兜底）
+    func absorb(setCookie: String, url: URL) {
+        let parsed = HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": setCookie], for: url)
+        for c in parsed {
+            var props: [HTTPCookiePropertyKey: Any] = [
+                .name: c.name,
+                .value: c.value,
+                .domain: sharedCookieDomain(c.domain),
+                .path: "/"
+            ]
+            if let e = c.expiresDate { props[.expires] = e }
+            if let cookie = HTTPCookie(properties: props) {
+                storage.setCookie(cookie)
+            }
+        }
+    }
+
+    /// 拼 `Cookie:` 头，等价于浏览器/OkHttp 的"按站点根共用一个 jar"：
+    /// passport2 上登录拿到的 `_uid`/`fid`/`uf`，到 mobilelearn.chaoxing.com 也要带上。
+    /// 发请求时由 `HTTPClient.send` 调用（`httpShouldSetCookies = false`，不交给 URLSession）。
+    func cookieHeader(for url: URL) -> String? {
+        guard let host = url.host else { return nil }
+        let root = sharedCookieDomain(host)
+        let pairs = snapshot()
+            .filter { !$0.isExpired && sharedCookieDomain($0.domain) == root }
+            .map { "\($0.name)=\($0.value)" }
+        return pairs.isEmpty ? nil : pairs.joined(separator: "; ")
+    }
 }
 
 /// 学习通的会话 cookie 要在 passport2 / sso / mobilelearn / data-xxt 之间通用。
@@ -143,7 +172,10 @@ final class HTTPClient {
         let cfg = URLSessionConfiguration.default
         cfg.httpCookieStorage = HTTPCookieStorage.shared
         cfg.httpCookieAcceptPolicy = .always
-        cfg.httpShouldSetCookies = true
+        // 不靠 URLSession 自动带 cookie：iOS 会因为 host-only / Domain 缺失漏发，
+        // 表现就是 mobilelearn 拿不到会话、回 500 HTML。改成自己按站点根拼 Cookie 头，
+        // 和原版 OkHttp 的 CookieJar 行为一致（见 CookieVault.cookieHeader）。
+        cfg.httpShouldSetCookies = false
         cfg.timeoutIntervalForRequest = 20
         cfg.timeoutIntervalForResource = 40
         cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
@@ -199,6 +231,11 @@ final class HTTPClient {
         var req = request
         if let referer { req.setValue(referer, forHTTPHeaderField: "Referer") }
         for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+        if req.value(forHTTPHeaderField: "Cookie") == nil,
+           let url = req.url,
+           let jar = await CookieVault.shared.cookieHeader(for: url) {
+            req.setValue(jar, forHTTPHeaderField: "Cookie")
+        }
 
         do {
             let (data, resp) = try await session.data(for: req)
@@ -207,6 +244,14 @@ final class HTTPClient {
             }
             var hs = http.allHeaderFields
             hs["url"] = http.url
+            // 不自动带 cookie 之后，登录响应的 Set-Cookie 也要自己收进 jar
+            if let u = http.url {
+                for (k, v) in http.allHeaderFields {
+                    guard let key = k as? String, key.lowercased() == "set-cookie",
+                          let value = v as? String else { continue }
+                    await CookieVault.shared.absorb(setCookie: value, url: u)
+                }
+            }
             let response = Response(data: data, status: http.statusCode, headers: hs)
             await Diagnostics.shared.record(
                 DiagEntry(method: req.httpMethod ?? "GET",
