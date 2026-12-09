@@ -143,11 +143,13 @@ ChaoxingSigner-iOS/
 
 仓库已建好并跑通：<https://github.com/x18934098-design/cxsign-ios>（分支 `main`，工作流 `.github/workflows/build-ipa.yml`）。
 
-**第 1 步 拿到 ipa**，两种方式任选：
+**第 1 步 拿到 ipa**（已出包，296 KB，arm64 / minos 17.0 / bundle id `fun.aquamarine5.cxsign`）：
 
-- *免登录直链*（工作流成功后会推送）：<https://raw.githubusercontent.com/x18934098-design/cxsign-ios/build-artifacts/ChaoxingSigner-unsigned.ipa>
-- *Actions 页面*：仓库 → Actions → 最近一次绿色的 `build-ipa` → 页面底部 Artifacts → 下载 `ChaoxingSigner-unsigned-macos-15`（zip，解压即 ipa）
-- 想自己重跑：Actions → `build-ipa` → `Run workflow`。免费仓库排 macOS runner 有时要等十几分钟（`macos-15` 是 arm64、`macos-13` 是 Intel，矩阵里两个都会试，谁先拿到机器谁出包）
+- *本地现成的*：工作目录下的 `ChaoxingSigner-unsigned.ipa`，直接拿去签名，不用再编译
+- *Release 直链*（浏览器点开即下，免登录）：<https://github.com/x18934098-design/cxsign-ios/releases/download/ipa-latest/ChaoxingSigner-unsigned.ipa>
+- *分支直链*：<https://raw.githubusercontent.com/x18934098-design/cxsign-ios/build-artifacts/ChaoxingSigner-unsigned.ipa>
+- *Actions 页面*：仓库 → Actions → 最近一次绿色的 `build-ipa` → 页面底部 Artifacts → `ChaoxingSigner-unsigned-macos-15`（zip，解压即 ipa）
+- 想自己重跑：Actions → `build-ipa` → `Run workflow`。免费仓库排 macOS runner 有时要等十几分钟（矩阵里 `macos-15`（arm64）与 `macos-13`（Intel）都会试，谁先拿到机器谁出包）
 
 **第 2 步 自签安装**：
 
