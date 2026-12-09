@@ -72,7 +72,7 @@ actor CookieVault {
             var props: [HTTPCookiePropertyKey: Any] = [
                 .name: c.name,
                 .value: c.value,
-                .domain: c.domain,
+                .domain: sharedCookieDomain(c.domain),
                 .path: c.path.isEmpty ? "/" : c.path
             ]
             if let e = c.expires { props[.expires] = e }
@@ -92,6 +92,19 @@ actor CookieVault {
         for c in snapshot() { map["\(c.domain)|\(c.name)"] = c }
         return Array(map.values).filter { !$0.isExpired }
     }
+}
+
+/// 学习通的会话 cookie 要在 passport2 / sso / mobilelearn / data-xxt 之间通用。
+/// 有的 Set-Cookie 不带 Domain，被 URLSession 存成 host-only，换域名就"掉登录"，
+/// 活动列表于是拿到登录页 HTML —— 原版 OkHttp 的 CookieJar 是按域手动塞的，所以不踩。
+/// 这里把学习通相关域统一收敛到 `.chaoxing.com` / `.aichaoxing.com`。
+func sharedCookieDomain(_ domain: String) -> String {
+    let bare = domain.hasPrefix(".") ? String(domain.dropFirst()) : domain
+    for root in ["chaoxing.com", "aichaoxing.com"]
+    where bare == root || bare.hasSuffix("." + root) {
+        return "." + root
+    }
+    return domain
 }
 
 // MARK: - 网络
