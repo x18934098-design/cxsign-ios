@@ -11,7 +11,11 @@ enum CX {
     static let pptStuSignajax = "https://mobilelearn.chaoxing.com/pptSign/stuSignajax"
     static let signDetail     = "https://mobilelearn.chaoxing.com/newsign/signDetail"
 
-    static let activeList     = "https://mobilelearn.chaoxing.com/v2/apis/active/student/activelist?fid=0&showNotStartedActive=0"
+    // 注意：这里不带 query。原常量里写成 `...activelist?fid=0&showNotStartedActive=0`，
+    // 拼参数时又追加一个 fid，URL 里就出现两个 fid——服务端按数组解析后直接抛异常，
+    // 回的就是那个 224 字节的 tengine 500 页。fid 只由调用方给一次。
+    static let activeList     = "https://mobilelearn.chaoxing.com/v2/apis/active/student/activelist"
+    static let activeListV1   = "https://mobilelearn.chaoxing.com/apis/active/student/activelist"
 
     static let fanyalogin     = "https://passport2.chaoxing.com/fanyalogin"
     static let fanyaloginAlt  = "https://chaoxing.com/fanyalogin"

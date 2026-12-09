@@ -76,7 +76,7 @@ actor CookieVault {
             var props: [HTTPCookiePropertyKey: Any] = [
                 .name: c.name,
                 .value: c.value,
-                .domain: sharedCookieDomain(c.domain),
+                .domain: c.domain,
                 .path: c.path.isEmpty ? "/" : c.path
             ]
             if let e = c.expires { props[.expires] = e }
@@ -106,27 +106,20 @@ actor CookieVault {
     /// passport2 上登录拿到的 `_uid`/`fid`/`uf`，到 mobilelearn.chaoxing.com 也要带上。
     /// 发请求时由 `HTTPClient.send` 调用（`httpShouldSetCookies = false`，不交给 URLSession）。
     func cookieHeader(for url: URL) -> String? {
-        guard let host = url.host else { return nil }
-        let root = sharedCookieDomain(host)
-        let pairs = snapshot()
-            .filter { !$0.isExpired && sharedCookieDomain($0.domain) == root }
+        // 交给系统按 host / domain / path / secure / 过期时间匹配：
+        // Domain=.chaoxing.com 的 `_uid`/`fid`/`uf` 会自动跨到 mobilelearn，
+        // host-only 的 JSESSIONID 则留在原来那个 host，不会被误发。
+        let pairs = (HTTPCookieStorage.shared.cookies(for: url) ?? [])
+            .filter { !$0.isExpired }
             .map { "\($0.name)=\($0.value)" }
         return pairs.isEmpty ? nil : pairs.joined(separator: "; ")
     }
 }
 
-/// 学习通的会话 cookie 要在 passport2 / sso / mobilelearn / data-xxt 之间通用。
-/// 有的 Set-Cookie 不带 Domain，被 URLSession 存成 host-only，换域名就"掉登录"，
-/// 活动列表于是拿到登录页 HTML —— 原版 OkHttp 的 CookieJar 是按域手动塞的，所以不踩。
-/// 这里把学习通相关域统一收敛到 `.chaoxing.com` / `.aichaoxing.com`。
-func sharedCookieDomain(_ domain: String) -> String {
-    let bare = domain.hasPrefix(".") ? String(domain.dropFirst()) : domain
-    for root in ["chaoxing.com", "aichaoxing.com"]
-    where bare == root || bare.hasSuffix("." + root) {
-        return "." + root
-    }
-    return domain
-}
+/// 学习通各域之间共享会话靠的是**服务端给的 Domain=.chaoxing.com**，
+/// 不是我们自己去改域。一开始我把所有 cookie 都强行收敛到 `.chaoxing.com`，
+/// 结果是 passport2 的 host-only `JSESSIONID` 被一起带去了 mobilelearn，
+/// 后端拿这个 session id 查不到会话，回的就是 tengine 500。现在按原样保留。
 
 /// 一条 `Set-Cookie` 头里可能被合并了多块 cookie（`a=1; Path=/, b=2; Path=/`），
 /// 直接丢给 `HTTPCookie.cookies(withResponseHeaderFields:)` 会解析失败，
@@ -166,13 +159,17 @@ func absorbSetCookie(_ raw: String, url: URL) {
     for piece in splitSetCookie(raw) {
         let parsed = HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": piece], for: url)
         for c in parsed {
+            // 保持服务端给的原样：带 Domain 的就跨域，host-only 的就留在原 host。
+            // 之前把一切都收敛成 `.chaoxing.com`，结果 passport2 的 JSESSIONID 被一起
+            // 带到 mobilelearn，后端按那个会话 ID 去查会话查不到，直接 500。
             var props: [HTTPCookiePropertyKey: Any] = [
                 .name: c.name,
                 .value: c.value,
-                .domain: sharedCookieDomain(c.domain),
-                .path: "/"
+                .domain: c.domain,
+                .path: c.path.isEmpty ? "/" : c.path
             ]
             if let e = c.expiresDate { props[.expires] = e }
+            if c.isSecure { props[.secure] = "TRUE" }
             if let cookie = HTTPCookie(properties: props) {
                 HTTPCookieStorage.shared.setCookie(cookie)
             }

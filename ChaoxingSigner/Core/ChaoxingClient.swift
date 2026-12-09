@@ -108,7 +108,7 @@ final class ChaoxingClient {
     /// 把 jar 里到底有哪些 cookie 记进诊断列表 —— 排查"到底有没有会话"时
     /// 不用再靠用户反复试，直接在设置页看这两条。
     private func recordJar(_ stage: String, cookies: [StoredCookie]) async {
-        let names = cookies.map { $0.name }.sorted().joined(separator: ",")
+        let names = cookies.map { "\($0.name)@\($0.domain)" }.sorted().joined(separator: ",")
         await Diagnostics.shared.record(
             DiagEntry(method: "JAR",
                       url: "\(stage) jar",
@@ -163,18 +163,45 @@ final class ChaoxingClient {
     /// GET .../v2/apis/active/student/activelist?fid=0&showNotStartedActive=0
     /// params: useragent / latitude=-1 / longitude / fid=0 / objectId
     func fetchActivities(account: Account, objectId: String = "") async throws -> [SignActivity] {
-        guard var comps = URLComponents(string: CX.activeList) else {
+        // 服务端对 activelist 的容忍度很低：fid 不对、少个 header 都可能直接抛 500 的
+        // tengine 页（不是 JSON 错误）。与其让用户反复试，这里按"最可能"到"兜底"逐个打，
+        // 第一个回 JSON 的就用——每次尝试都会自动进诊断列表，事后能看出哪个组合通了。
+        let realFid = account.fid > 0 ? String(account.fid) : "0"
+        let candidates: [(name: String, url: String, fid: String, headers: [String: String])] = [
+            ("v2 fid=\(realFid)", CX.activeList, realFid, [:]),
+            ("v1 fid=\(realFid)", CX.activeListV1, realFid, [:]),
+            ("v2 fid=\(realFid) +XRW", CX.activeList, realFid,
+             ["X-Requested-With": "com.chaoxing.mobile"]),
+            ("v2 fid=0", CX.activeList, "0", [:])
+        ]
+
+        var lastError: Error = ChaoxingError.parse("活动列表：没有可用的接口组合")
+        for c in candidates {
+            do {
+                return try await fetchActivitiesOnce(url: c.url, fid: c.fid,
+                                                     objectId: objectId, headers: c.headers)
+            } catch {
+                lastError = error
+            }
+        }
+        throw lastError
+    }
+
+    private func fetchActivitiesOnce(url base: String, fid: String, objectId: String,
+                                     headers: [String: String]) async throws -> [SignActivity] {
+        guard var comps = URLComponents(string: base) else {
             throw ChaoxingError.network("活动列表地址非法")
         }
         var q = [URLQueryItem(name: "useragent", value: HTTPClient.userAgent),
                  URLQueryItem(name: "latitude", value: "-1"),
                  URLQueryItem(name: "longitude", value: "-1"),
-                 URLQueryItem(name: "fid", value: "0")]
+                 URLQueryItem(name: "fid", value: fid)]
         if !objectId.isEmpty { q.append(URLQueryItem(name: "objectId", value: objectId)) }
         comps.queryItems = (comps.queryItems ?? []) + q
         guard let url = comps.url else { throw ChaoxingError.network("活动列表地址非法") }
 
-        let resp = try await http.get(url, referer: "https://mobilelearn.chaoxing.com/")
+        let resp = try await http.get(url, referer: "https://mobilelearn.chaoxing.com/",
+                                      headers: headers)
         let root = try jsonObject(resp, what: "课程活动")
         // 服务端有时用 {"result":0,"msg":"…"} 说明拒绝原因（不是活动为空）
         if root["data"] == nil, let msg = root.str("msg"), !msg.isEmpty,
