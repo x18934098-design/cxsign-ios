@@ -281,6 +281,10 @@ struct DiagnosticsView: View {
                     if !e.contentType.isEmpty {
                         Text(e.contentType).font(.caption2).foregroundStyle(.blue)
                     }
+                    Text("cookie(\(e.cookieBytes)B): \(e.cookieNames)")
+                        .font(.caption2)
+                        .foregroundStyle(e.cookieBytes == 0 ? .red : .secondary)
+                        .lineLimit(3)
                     Text(e.bodyHead).font(.caption2).lineLimit(4)
                 }
                 .padding(.vertical, 2)

@@ -148,6 +148,10 @@ struct DiagEntry: Identifiable, Equatable {
     var status: Int
     var contentType: String
     var bodyHead: String
+    /// 这次请求带出去的 cookie 名字和总字节数 —— 判断"到底有没有带会话"只看这一行，
+    /// 不用再把用户当探针反复试。
+    var cookieNames: String = ""
+    var cookieBytes: Int = 0
 }
 
 actor Diagnostics {
@@ -194,6 +198,8 @@ final class HTTPClient {
         var data: Data
         var status: Int
         var headers: [AnyHashable: Any]
+        /// 本次请求真正带出去的 cookie 名（日志里直接写，省得再翻诊断页）
+        var cookieNames: String = ""
 
         var text: String {
             if let s = String(data: data, encoding: .utf8) { return s }
@@ -252,7 +258,13 @@ final class HTTPClient {
                     await CookieVault.shared.absorb(setCookie: value, url: u)
                 }
             }
-            let response = Response(data: data, status: http.statusCode, headers: hs)
+            var response = Response(data: data, status: http.statusCode, headers: hs)
+            let jar = req.value(forHTTPHeaderField: "Cookie") ?? ""
+            let names = jar.split(separator: ";")
+                .map { $0.split(separator: "=").first.map(String.init) ?? "" }
+                .filter { !$0.isEmpty }
+                .joined(separator: ",")
+            response.cookieNames = names.isEmpty ? "(无)" : names
             await Diagnostics.shared.record(
                 DiagEntry(method: req.httpMethod ?? "GET",
                           url: req.url?.absoluteString ?? "",
@@ -260,7 +272,9 @@ final class HTTPClient {
                           contentType: http.value(forHTTPHeaderField: "Content-Type") ?? "",
                           bodyHead: String(response.text
                                             .trimmingCharacters(in: .whitespacesAndNewlines)
-                                            .prefix(300))))
+                                            .prefix(300)),
+                          cookieNames: names.isEmpty ? "(无)" : names,
+                          cookieBytes: jar.utf8.count))
             return response
         } catch let e as ChaoxingError {
             throw e

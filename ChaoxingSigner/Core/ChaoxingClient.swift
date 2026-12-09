@@ -44,7 +44,7 @@ final class ChaoxingClient {
                 || trimmed.contains("登录") || trimmed.contains("验证") {
                 throw ChaoxingError.sessionOutdated
             }
-            throw ChaoxingError.parse("\(what)：服务端返回网页而不是数据（HTTP \(resp.status)），可能被风控拦截")
+            throw ChaoxingError.parse("\(what)：服务端返回网页而不是数据（HTTP \(resp.status)），带出的 cookie=\(resp.cookieNames)")
         }
         let head = String(trimmed.prefix(160)).replacingOccurrences(of: "\n", with: " ")
         throw ChaoxingError.parse("\(what)：HTTP \(resp.status) · \(head)")
@@ -97,10 +97,26 @@ final class ChaoxingClient {
 
         // 登录成功即刻落 cookie，随后拉用户信息
         account.cookies = await vault.snapshot()
+        await recordJar("登录后", cookies: account.cookies)
         account = try await refreshUserInfo(account: account)
         account.lastLoginAt = Date()
         account.cookies = await vault.snapshot()
+        await recordJar("拉完用户信息", cookies: account.cookies)
         return account
+    }
+
+    /// 把 jar 里到底有哪些 cookie 记进诊断列表 —— 排查"到底有没有会话"时
+    /// 不用再靠用户反复试，直接在设置页看这两条。
+    private func recordJar(_ stage: String, cookies: [StoredCookie]) async {
+        let names = cookies.map { $0.name }.sorted().joined(separator: ",")
+        await Diagnostics.shared.record(
+            DiagEntry(method: "JAR",
+                      url: "\(stage) jar",
+                      status: cookies.count,
+                      contentType: "cookie 条数",
+                      bodyHead: names.isEmpty ? "(空 jar)" : names,
+                      cookieNames: names.isEmpty ? "(无)" : names,
+                      cookieBytes: cookies.reduce(0) { $0 + $1.value.utf8.count }))
     }
 
     /// GET https://sso.chaoxing.com/apis/login/userLogin4Uname.do
