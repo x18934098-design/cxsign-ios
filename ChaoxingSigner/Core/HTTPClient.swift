@@ -67,6 +67,10 @@ actor CookieVault {
     }
 
     func install(_ cookies: [StoredCookie]) {
+        // 空列表 = 这份账号记录里没存过 cookie（老版本存下来的就是空的）。
+        // 这时候清空 jar 会把刚登录拿到、还在有效期里的会话一起抹掉，
+        // 于是 activelist 又变回未登录（500）。只有真·换账号才需要覆盖。
+        guard !cookies.isEmpty else { return }
         storage.removeCookies(since: .distantPast)
         for c in cookies where !c.isExpired {
             var props: [HTTPCookiePropertyKey: Any] = [
