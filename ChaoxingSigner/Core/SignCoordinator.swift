@@ -115,10 +115,6 @@ final class SignCoordinator: ObservableObject {
                                        httpStatus: lastStatus, attempts: attempts)
                 default:
                     account.cookies = await vault.snapshot()
-                    append(SignLogEntry(account: account.displayName,
-                                        activity: activity.title,
-                                        message: Self.describe(event),
-                                        success: event.isSuccess))
                     return SignOutcome(event: event, rawBody: lastRaw,
                                        httpStatus: lastStatus, attempts: attempts)
                 }
@@ -201,10 +197,12 @@ final class SignCoordinator: ObservableObject {
                     let loc = opts.useLocation ? location() : nil
                     let outcome = await sign(account: acct, activity: act, options: opts,
                                              location: loc, nameOverride: store.nameOverride)
-                    if outcome.event.isSuccess {
-                        append(SignLogEntry(account: acct.displayName, activity: act.title,
-                                            message: "自动签到成功", success: true))
-                    }
+                    let msg = Self.describe(outcome.event)
+                    append(SignLogEntry(account: acct.displayName,
+                                        activity: act.title,
+                                        message: outcome.event.isSuccess ? "自动签到：\(msg)"
+                                                                         : "自动签到未成功：\(msg) \(Self.trace(outcome))",
+                                        success: outcome.event.isSuccess))
                 }
             } catch {
                 append(SignLogEntry(account: acct.displayName, activity: "-",
@@ -214,6 +212,19 @@ final class SignCoordinator: ObservableObject {
     }
 
     // MARK: - 文案
+
+    /// 失败时把 HTTP 状态、响应开头、重试次数一起塞进日志，
+    /// 这样「解析数据失败」这类笼统报错也能看出是会话失效、风控页还是参数错。
+    static func trace(_ outcome: SignOutcome) -> String {
+        let head = outcome.rawBody
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "\n", with: " ")
+            .prefix(120)
+        var parts: [String] = ["HTTP \(outcome.httpStatus)"]
+        if !head.isEmpty { parts.append(String(head)) }
+        if outcome.attempts > 1 { parts.append("尝试 \(outcome.attempts) 次") }
+        return "（\(parts.joined(separator: " · "))）"
+    }
 
     static func describe(_ event: SignEvent) -> String {
         switch event {

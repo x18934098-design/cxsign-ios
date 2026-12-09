@@ -47,9 +47,31 @@ final class AppState: ObservableObject {
             store.upsert(acct)
             activities = list.sorted { $0.startDate > $1.startDate }
             lastError = nil
+        } catch let e as ChaoxingError {
+            report(e, account: account, activity: "拉取活动列表")
         } catch {
-            lastError = error.localizedDescription
+            lastError = "拉取活动列表失败：\(error.localizedDescription)"
+            coordinator.append(SignLogEntry(account: account.displayName,
+                                            activity: "拉取活动列表",
+                                            message: lastError ?? "",
+                                            success: false))
         }
+    }
+
+    /// 把会话失效和其它错误分开说清楚，同时写进日志页
+    private func report(_ e: ChaoxingError, account: Account, activity: String) {
+        let message: String
+        switch e {
+        case .sessionOutdated:
+            message = "登录会话已失效（服务端返回登录页），请到「设置 → 账号」重新登录"
+        default:
+            message = e.localizedDescription
+        }
+        lastError = message
+        coordinator.append(SignLogEntry(account: account.displayName,
+                                        activity: activity,
+                                        message: message,
+                                        success: false))
     }
 
     func signNow(activity: SignActivity, options: SignOptions) async -> SignOutcome? {
@@ -60,9 +82,13 @@ final class AppState: ObservableObject {
                                              options: options,
                                              location: loc,
                                              nameOverride: store.nameOverride)
+        var message = SignCoordinator.describe(outcome.event)
+        if !outcome.event.isSuccess {
+            message += " " + SignCoordinator.trace(outcome)
+        }
         coordinator.append(SignLogEntry(account: account.displayName,
                                         activity: activity.title,
-                                        message: SignCoordinator.describe(outcome.event),
+                                        message: message,
                                         success: outcome.event.isSuccess))
         await reloadActivities()
         return outcome

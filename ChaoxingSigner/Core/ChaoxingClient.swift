@@ -29,6 +29,27 @@ final class ChaoxingClient {
     private let http = HTTPClient.shared
     private let vault = CookieVault.shared
 
+    /// 把「不是 JSON」的响应翻译成人话：
+    /// - 返回 HTML（登录页 / 风控页）→ 会话失效，让用户重新登录，而不是报「解析失败」
+    /// - 其它 → 带上 HTTP 状态码和响应开头，方便对着日志定位
+    private func jsonObject(_ resp: HTTPClient.Response, what: String) throws -> [String: Any] {
+        if let obj = parseJSONObject(resp.text) { return obj }
+        let trimmed = resp.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ctype = (resp.headers["Content-Type"] as? String) ?? ""
+        if trimmed.isEmpty {
+            throw ChaoxingError.parse("\(what)：响应为空（HTTP \(resp.status)）")
+        }
+        if trimmed.hasPrefix("<") || ctype.lowercased().contains("text/html") {
+            if resp.status == 401 || resp.status == 403 || trimmed.contains("passport")
+                || trimmed.contains("登录") || trimmed.contains("验证") {
+                throw ChaoxingError.sessionOutdated
+            }
+            throw ChaoxingError.parse("\(what)：服务端返回网页而不是数据（HTTP \(resp.status)），可能被风控拦截")
+        }
+        let head = String(trimmed.prefix(160)).replacingOccurrences(of: "\n", with: " ")
+        throw ChaoxingError.parse("\(what)：HTTP \(resp.status) · \(head)")
+    }
+
     // MARK: - 登录
 
     /// POST https://passport2.chaoxing.com/fanyalogin
@@ -90,9 +111,7 @@ final class ChaoxingClient {
             throw ChaoxingError.network("用户信息地址非法")
         }
         let resp = try await http.get(url, referer: "https://passport2.chaoxing.com/")
-        guard let root = parseJSONObject(resp.text) else {
-            throw ChaoxingError.parse("获取用户信息失败")
-        }
+        let root = try jsonObject(resp, what: "用户信息")
         // msg 既可能是对象，也可能是字符串
         let info = root.dict("msg") ?? root
         if let uid = info.int("uid"), uid > 0 {
@@ -140,11 +159,9 @@ final class ChaoxingClient {
         guard let url = comps.url else { throw ChaoxingError.network("活动列表地址非法") }
 
         let resp = try await http.get(url, referer: "https://mobilelearn.chaoxing.com/")
-        guard let root = parseJSONObject(resp.text) else {
-            throw ChaoxingError.parse("解析课程活动数据失败：\(resp.text.prefix(120))")
-        }
+        let root = try jsonObject(resp, what: "课程活动")
         let data = root.dict("data") ?? root
-        let list = data.array("activeList") ?? []
+        let list = data.array("activeList") ?? root.array("activeList") ?? []
         return list.compactMap { item -> SignActivity? in
             guard let id = item.int64("id") else { return nil }
             return SignActivity(

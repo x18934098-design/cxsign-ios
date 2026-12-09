@@ -87,6 +87,11 @@ struct SettingsView: View {
                                             set: { store.nameOverride = $0 }))
                     LabeledContent("UA", value: "ChaoXingStudy/ChaoxingMobile")
                     LabeledContent("AES Key", value: ChaoxingCrypto.aesKey)
+                    NavigationLink {
+                        DiagnosticsView()
+                    } label: {
+                        Label("请求诊断", systemImage: "waveform.path.ecg")
+                    }
                 }
 
                 Section("关于") {
@@ -242,5 +247,64 @@ struct ManualLocationView: View {
             lng = String(format: "%.6f", location.currentLongitude)
             addr = location.address
         }
+    }
+}
+
+// MARK: - 请求诊断
+
+/// 最近 40 次请求的摘要。出现「解析数据失败」时先看这里：
+/// content-type 是 text/html 就说明是会话或风控问题，不是解析器的问题。
+struct DiagnosticsView: View {
+    @State private var entries: [DiagEntry] = []
+
+    var body: some View {
+        List {
+            if entries.isEmpty {
+                Text("还没有记录。回到活动页下拉刷新一次，再回来看看。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(entries) { e in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("\(e.status)")
+                            .font(.caption).bold()
+                            .foregroundStyle(e.status == 200 ? .green : .red)
+                        Text(e.method).font(.caption2).foregroundStyle(.secondary)
+                        Spacer()
+                        Text(e.at, style: .time).font(.caption2).foregroundStyle(.secondary)
+                    }
+                    Text(e.url)
+                        .font(.caption2)
+                        .lineLimit(2)
+                        .foregroundStyle(.secondary)
+                    if !e.contentType.isEmpty {
+                        Text(e.contentType).font(.caption2).foregroundStyle(.blue)
+                    }
+                    Text(e.bodyHead).font(.caption2).lineLimit(4)
+                }
+                .padding(.vertical, 2)
+            }
+        }
+        .navigationTitle("请求诊断")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("清空") {
+                    Task {
+                        await Diagnostics.shared.clear()
+                        await refresh()
+                    }
+                }
+            }
+            ToolbarItem(placement: .topBarLeading) {
+                Button("刷新") { Task { await refresh() } }
+            }
+        }
+        .task { await refresh() }
+        .refreshable { await refresh() }
+    }
+
+    private func refresh() async {
+        entries = await Diagnostics.shared.snapshot()
     }
 }

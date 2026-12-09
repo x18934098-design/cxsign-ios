@@ -96,6 +96,31 @@ actor CookieVault {
 
 // MARK: - 网络
 
+/// 最近若干次请求的摘要，设置页「请求诊断」直接读它。
+/// 判断会话失效 / 风控页 / 参数错时不用猜，看 content-type 和响应开头就够了。
+struct DiagEntry: Identifiable, Equatable {
+    let id = UUID()
+    var at = Date()
+    var method: String
+    var url: String
+    var status: Int
+    var contentType: String
+    var bodyHead: String
+}
+
+actor Diagnostics {
+    static let shared = Diagnostics()
+    private(set) var entries: [DiagEntry] = []
+
+    func record(_ entry: DiagEntry) {
+        entries.insert(entry, at: 0)
+        if entries.count > 40 { entries.removeLast(entries.count - 40) }
+    }
+
+    func snapshot() -> [DiagEntry] { entries }
+    func clear() { entries.removeAll() }
+}
+
 final class HTTPClient {
     static let shared = HTTPClient()
 
@@ -169,7 +194,16 @@ final class HTTPClient {
             }
             var hs = http.allHeaderFields
             hs["url"] = http.url
-            return Response(data: data, status: http.statusCode, headers: hs)
+            let response = Response(data: data, status: http.statusCode, headers: hs)
+            await Diagnostics.shared.record(
+                DiagEntry(method: req.httpMethod ?? "GET",
+                          url: req.url?.absoluteString ?? "",
+                          status: http.statusCode,
+                          contentType: http.value(forHTTPHeaderField: "Content-Type") ?? "",
+                          bodyHead: String(response.text
+                                            .trimmingCharacters(in: .whitespacesAndNewlines)
+                                            .prefix(300))))
+            return response
         } catch let e as ChaoxingError {
             throw e
         } catch {
@@ -215,9 +249,15 @@ extension Dictionary where Key == String, Value == Any {
 }
 
 func parseJSONObject(_ text: String) -> [String: Any]? {
-    var s = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    var s = text
+    // 有的接口会带 UTF-8 BOM 或 `while(1);` 前缀，先剥掉
+    if s.hasPrefix("\u{FEFF}") { s.removeFirst() }
+    s = s.trimmingCharacters(in: .whitespacesAndNewlines)
+    if s.hasPrefix("while(1);") { s = String(s.dropFirst("while(1);".count)) }
+    s = s.trimmingCharacters(in: .whitespacesAndNewlines)
     // 去掉 JSONP 包装：cx_captcha_function({...})
-    if let lp = s.firstIndex(of: "("), let rp = s.lastIndex(of: ")"), lp < rp {
+    if let lp = s.firstIndex(of: "("), let rp = s.lastIndex(of: ")"), lp < rp,
+       !s.hasPrefix("{") {
         let inner = s[s.index(after: lp)..<rp]
         if inner.trimmingCharacters(in: .whitespaces).hasPrefix("{") {
             s = String(inner)
