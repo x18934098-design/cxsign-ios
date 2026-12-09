@@ -95,19 +95,7 @@ actor CookieVault {
 
     /// 把一条 `Set-Cookie` 收进 jar（`httpShouldSetCookies = false` 时自己兜底）
     func absorb(setCookie: String, url: URL) {
-        let parsed = HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": setCookie], for: url)
-        for c in parsed {
-            var props: [HTTPCookiePropertyKey: Any] = [
-                .name: c.name,
-                .value: c.value,
-                .domain: sharedCookieDomain(c.domain),
-                .path: "/"
-            ]
-            if let e = c.expiresDate { props[.expires] = e }
-            if let cookie = HTTPCookie(properties: props) {
-                storage.setCookie(cookie)
-            }
-        }
+        absorbSetCookie(setCookie, url: url)
     }
 
     /// 拼 `Cookie:` 头，等价于浏览器/OkHttp 的"按站点根共用一个 jar"：
@@ -134,6 +122,77 @@ func sharedCookieDomain(_ domain: String) -> String {
         return "." + root
     }
     return domain
+}
+
+/// 一条 `Set-Cookie` 头里可能被合并了多块 cookie（`a=1; Path=/, b=2; Path=/`），
+/// 直接丢给 `HTTPCookie.cookies(withResponseHeaderFields:)` 会解析失败，
+/// 这里只在"逗号后面紧跟 `名字=`"的位置切。
+func splitSetCookie(_ raw: String) -> [String] {
+    var out: [String] = []
+    var cur = ""
+    let chars = Array(raw)
+    var i = 0
+    while i < chars.count {
+        let c = chars[i]
+        if c == "," {
+            // 往后看是否形如 ` name=`
+            var j = i + 1
+            while j < chars.count, chars[j] == " " { j += 1 }
+            var k = j
+            while k < chars.count, chars[k].isLetter || chars[k].isNumber
+                    || chars[k] == "_" || chars[k] == "-" { k += 1 }
+            if k > j, k < chars.count, chars[k] == "=" {
+                out.append(cur)
+                cur = ""
+                i = j
+                continue
+            }
+        }
+        cur.append(c)
+        i += 1
+    }
+    if !cur.trimmingCharacters(in: .whitespaces).isEmpty { out.append(cur) }
+    return out
+}
+
+/// 收 cookie 的非隔离版本：URLSession 的重定向回调是同步的，
+/// 而在那里 `await` 一个 actor 会丢掉 `passport2` 302 里的 `_uid`。
+/// 直接写 `HTTPCookieStorage.shared`（系统自带线程安全），actor 的 snapshot 照样能读到。
+func absorbSetCookie(_ raw: String, url: URL) {
+    for piece in splitSetCookie(raw) {
+        let parsed = HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": piece], for: url)
+        for c in parsed {
+            var props: [HTTPCookiePropertyKey: Any] = [
+                .name: c.name,
+                .value: c.value,
+                .domain: sharedCookieDomain(c.domain),
+                .path: "/"
+            ]
+            if let e = c.expiresDate { props[.expires] = e }
+            if let cookie = HTTPCookie(properties: props) {
+                HTTPCookieStorage.shared.setCookie(cookie)
+            }
+        }
+    }
+}
+
+/// 登录是 `POST fanyalogin → 302 → …`，`_uid`/`uf` 这些关键 cookie 都挂在
+/// 中间那几次 302 上。`httpShouldSetCookies = false` 之后 URLSession 不再帮忙收，
+/// 而最终响应里根本没有它们，于是 jar 空着、activelist 被当成未登录（500）。
+/// 这个 delegate 专门在每一次重定向前把 Set-Cookie 收进 jar。
+final class RedirectCookieCatcher: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        let base = response.url ?? request.url
+        for (k, v) in response.allHeaderFields {
+            guard let key = k as? String, key.lowercased() == "set-cookie",
+                  let value = v as? String, let url = base else { continue }
+            absorbSetCookie(value, url: url)
+        }
+        completionHandler(request)
+    }
 }
 
 // MARK: - 网络
@@ -186,8 +245,11 @@ final class HTTPClient {
         cfg.httpAdditionalHeaders = [
             "User-Agent": HTTPClient.userAgent
         ]
-        session = URLSession(configuration: cfg)
+        session = URLSession(configuration: cfg, delegate: redirectCatcher, delegateQueue: nil)
     }
+
+    /// 抓重定向途中的 Set-Cookie，必须强引用住（URLSession 只持弱引用）
+    private let redirectCatcher = RedirectCookieCatcher()
 
     /// 学习通 App 的 UA，服务端会据此返回移动端签到页
     static let userAgent =
@@ -255,7 +317,7 @@ final class HTTPClient {
                 for (k, v) in http.allHeaderFields {
                     guard let key = k as? String, key.lowercased() == "set-cookie",
                           let value = v as? String else { continue }
-                    await CookieVault.shared.absorb(setCookie: value, url: u)
+                    absorbSetCookie(value, url: u)
                 }
             }
             var response = Response(data: data, status: http.statusCode, headers: hs)
