@@ -151,17 +151,25 @@ ChaoxingSigner-iOS/
 - *Actions 页面*：仓库 → Actions → 最近一次绿色的 `build-ipa` → 页面底部 Artifacts → `ChaoxingSigner-unsigned-macos-15`（zip，解压即 ipa）
 - 想自己重跑：Actions → `build-ipa` → `Run workflow`。免费仓库排 macOS runner 有时要等十几分钟（矩阵里 `macos-15`（arm64）与 `macos-13`（Intel）都会试，谁先拿到机器谁出包）
 
-**第 2 步 自签安装**：
+**第 2 步 自签安装**（Windows 上两种工具都行，任选其一）：
 
-1. Windows 上装 **iTunes**（或 Microsoft Store 的「Apple 设备」+「iCloud」）和 **Sideloadly**（sideloadly.io）
-2. 手机 USB 连电脑 → 打开 Sideloadly
-   - IPA 选 `ChaoxingSigner-unsigned.ipa`
-   - Apple ID 填自己的（用于生成开发证书）
-   - 之前装过同 bundle id 的版本，先在手机上删掉旧 App
-   - 点 Start，输入 Apple ID 密码（开了双重认证就用「App 专用密码」）
-3. 装完在手机「设置 → 通用 → VPN与设备管理 → 开发者 App」里点信任
+**2A 用爱思助手（i4.cn，国内最省事）**
 
-免费 Apple ID 签名 **7 天有效**：Sideloadly 勾「Refresh periodically」并保持电脑开机，或到期重签一次。撞上「已达 3 个自签 App 上限」就删一个再签。
+1. 装爱思助手 PC 版，数据线连手机，首页能认到设备（驱动缺就让它自动装 Apple 移动设备支持）
+2. 顶部「工具箱」→「IPA 签名」（部分版本在「应用 → IPA 签名」或「实用工具」里）
+3. 「添加 IPA」→ 选 `ChaoxingSigner-unsigned.ipa`
+4. 证书处选「Apple ID 签名」→ 填自己的 Apple ID 邮箱 + 密码；开了双重认证要先去 <https://appleid.apple.com> → 安全 → App 专用密码 生成一串填进去
+5. 点「开始签名」，等它输出 `ChaoxingSigner-unsigned_signed.ipa`
+6. 签名列表里点「安装到设备」（或去「我的设备 → 应用 → 安装本地应用」选那个 signed 包）
+7. 手机上「设置 → 通用 → VPN与设备管理」→ 信任你的 Apple ID 证书 → 回桌面打开 App
+
+**2B 用 Sideloadly**
+
+1. 装 **iTunes**（或 Microsoft Store 的「Apple 设备」+「iCloud」）和 **Sideloadly**（sideloadly.io）
+2. 手机 USB 连电脑 → Sideloadly 里 IPA 选 `ChaoxingSigner-unsigned.ipa`，Apple ID 填自己的，点 Start（双重认证同样用 App 专用密码）
+3. 装完在「设置 → 通用 → VPN与设备管理」信任开发者证书
+
+免费 Apple ID 签名 **7 天有效**：爱思助手在「IPA 签名」里对同一份包再签一次并覆盖安装（新版有自动续签开关），Sideloadly 勾「Refresh periodically」并保持电脑开机。撞上「已达 3 个自签 App 上限」就删一个再签。
 
 ### 路线 C：租云 Mac（一个月几十块）
 
