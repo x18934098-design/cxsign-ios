@@ -260,9 +260,19 @@ final class HTTPClient {
     private let redirectCatcher = RedirectCookieCatcher()
 
     /// 学习通 App 的 UA，服务端会据此返回移动端签到页
-    static let userAgent =
+    static let uaBrowser =
         "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 "
         + "(KHTML, like Gecko) Mobile/15E148 ChaoXingStudy/ChaoxingMobile"
+
+    /// 安卓端 UA（网关按 UA 家族分流：非 Mozilla 直接 403，Mozilla 家族才放进后端）
+    static let uaAndroidApp =
+        "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) "
+        + "Chrome/120.0.6099.144 Mobile Safari/537.36 ChaoXingStudy/ChaoxingMobile"
+
+    /// 原版 OkHttp 默认 UA（对照组）
+    static let uaDalvik = "Dalvik/2.1.0 (Linux; U; Android 13; Pixel 7 Build/TQ3A.230805.001)"
+
+    static let userAgent = uaBrowser
 
     struct Response {
         var data: Data
