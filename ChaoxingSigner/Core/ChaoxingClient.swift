@@ -160,6 +160,11 @@ final class ChaoxingClient {
 
         let resp = try await http.get(url, referer: "https://mobilelearn.chaoxing.com/")
         let root = try jsonObject(resp, what: "课程活动")
+        // 服务端有时用 {"result":0,"msg":"…"} 说明拒绝原因（不是活动为空）
+        if root["data"] == nil, let msg = root.str("msg"), !msg.isEmpty,
+           (root.array("activeList") == nil) {
+            throw ChaoxingError.parse("活动列表：\(msg)")
+        }
         let data = root.dict("data") ?? root
         let list = data.array("activeList") ?? root.array("activeList") ?? []
         return list.compactMap { item -> SignActivity? in

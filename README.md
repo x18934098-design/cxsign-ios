@@ -261,3 +261,30 @@ https://mobilelearn.chaoxing.com/pptSign/stuSignajax?name=%E5%BC%A0%E4%B8%89&act
 - `Info.plist` 与 Assets 的 JSON 均可被 `plistlib` / `json` 正确解析
 
 仍未覆盖的部分：真实编译与真机运行（本机无 Xcode / swiftc），以及服务端联调。
+
+## 九、签到日志报「解析数据失败」怎么查
+
+这条文案只有一个来源：`ChaoxingError.parse`（`ChaoxingSigner/Core/Models.swift`，`case .parse` 拼成"解析数据失败：…"）。
+签到主流程 `ChaoxingClient.performSign` 不解析 JSON，它把原始响应交给 `SignResponseParser` 判定，
+所以真正能触发它的地方只有下面几处：
+
+| 触发点 | 含义 | 现在的提示 |
+| --- | --- | --- |
+| `ChaoxingClient.fetchActivities` | 拉活动列表时服务端没返回 JSON | 会话失效 / 被风控拦截 / 带 HTTP 码与响应开头 |
+| `ChaoxingClient.refreshUserInfo` | 拉用户信息时没返回 JSON | 同上 |
+| `ChaoxingClient.captchaChallenge` | 验证码配置取不到 | 验证码配置获取失败 |
+| `ChaoxingClient.captchaValidate` | 滑块距离没通过 | 验证码校验未通过 |
+
+现在 `parse` 的文案里会带 `HTTP 状态 · 响应开头 160 字`；响应是 HTML 时直接判成「登录会话已失效」，
+并且拉列表失败而账号又存了密码时，会自动重登一次再拉（日志里记一条「会话保活」）。
+
+排查顺序：
+
+1. App → 设置 → 高级 → **请求诊断**，找状态码不是 200、或 content-type 是 `text/html` 的那条。
+2. 200 + `text/html` + 响应里有 `passport` / `登录` → 会话被清，重新登录。
+3. 200 + `text/html` + 响应像风控页（含 `验证` / `sec.chaoxing`）→ 换个设备码，隔几分钟再试。
+4. 200 + JSON 但带 `msg` → 直接看 `msg`，一般是活动不属于当前账号，或接口参数变了。
+5. 302 / 401 / 403 → 同第 2 条。
+
+另外，同一个响应体里如果既没有 `data` 也没有 `activeList`、只有 `msg`，现在会把 `msg` 原样带出来
+（"活动列表：<msg>"），而不是笼统的"解析失败"。

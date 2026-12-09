@@ -40,13 +40,29 @@ final class AppState: ObservableObject {
         loadingActivities = true
         defer { loadingActivities = false }
         do {
-            await CookieVault.shared.install(account.cookies)
-            var acct = account
-            let list = try await client.fetchActivities(account: acct)
-            acct.cookies = await CookieVault.shared.snapshot()
-            store.upsert(acct)
-            activities = list.sorted { $0.startDate > $1.startDate }
+            activities = try await loadActivities(for: account)
             lastError = nil
+        } catch ChaoxingError.sessionOutdated {
+            // 服务端返回了登录页：存了密码就自动重登一次，再拉一遍
+            guard !account.password.isEmpty else {
+                report(.sessionOutdated, account: account, activity: "拉取活动列表")
+                return
+            }
+            do {
+                let fresh = try await client.login(account: account)
+                store.upsert(fresh)
+                selectedAccountID = fresh.id
+                activities = try await loadActivities(for: fresh)
+                lastError = nil
+                coordinator.append(SignLogEntry(account: account.displayName,
+                                                activity: "会话保活",
+                                                message: "会话已过期，已用保存的密码自动重新登录",
+                                                success: true))
+            } catch let e as ChaoxingError {
+                report(e, account: account, activity: "自动重新登录")
+            } catch {
+                lastError = "自动重新登录失败：\(error.localizedDescription)"
+            }
         } catch let e as ChaoxingError {
             report(e, account: account, activity: "拉取活动列表")
         } catch {
@@ -56,6 +72,16 @@ final class AppState: ObservableObject {
                                             message: lastError ?? "",
                                             success: false))
         }
+    }
+
+    /// 装 cookie → 拉列表 → 回写刷新后的 cookie
+    private func loadActivities(for account: Account) async throws -> [SignActivity] {
+        await CookieVault.shared.install(account.cookies)
+        var acct = account
+        let list = try await client.fetchActivities(account: acct)
+        acct.cookies = await CookieVault.shared.snapshot()
+        store.upsert(acct)
+        return list.sorted { $0.startDate > $1.startDate }
     }
 
     /// 把会话失效和其它错误分开说清楚，同时写进日志页
