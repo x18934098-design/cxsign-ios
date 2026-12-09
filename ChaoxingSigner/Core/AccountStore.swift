@@ -30,6 +30,19 @@ final class AccountStore: ObservableObject {
         useMockLocation = (defaults.object(forKey: "mockLoc") as? Bool) ?? false
         nameOverride = (defaults.object(forKey: "nameOverride") as? String) ?? ""
         load()
+        migrateCookieSchema()
+    }
+
+    /// 1.1.4 之前，我们把自己认成"所有 chaoxing 域共用一个 jar"，把每个 cookie 的
+    /// domain 都改写成了 `.chaoxing.com`。那份存档继续用，就会把 passport2 的
+    /// JSESSIONID 一起发到 mobilelearn（后端按它查不到会话 → tengine 500）。
+    /// 升级后一次性清空存档里的 cookie 和系统 jar，让用户重新登录换一套干净的。
+    private func migrateCookieSchema() {
+        guard defaults.integer(forKey: "cookieSchema") < 2 else { return }
+        HTTPCookieStorage.shared.removeCookies(since: .distantPast)
+        for i in accounts.indices { accounts[i].cookies = [] }
+        save()
+        defaults.set(2, forKey: "cookieSchema")
     }
 
     func load() {
