@@ -14,6 +14,10 @@ on:
   push:
     branches: [main, master]
 
+concurrency:
+  group: build-ipa
+  cancel-in-progress: true
+
 permissions:
   contents: write
 
