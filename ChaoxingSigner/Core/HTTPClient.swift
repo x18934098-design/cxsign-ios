@@ -110,8 +110,16 @@ actor CookieVault {
         // Domain=.chaoxing.com 的 `_uid`/`fid`/`uf` 会自动跨到 mobilelearn，
         // host-only 的 JSESSIONID 则留在原来那个 host，不会被误发。
         guard let jar = HTTPCookieStorage.shared.cookies(for: url) else { return nil }
-        let pairs: [String] = jar.filter { !$0.isExpired }.map { "\($0.name)=\($0.value)" }
+        let pairs: [String] = jar.filter { !$0.isStale }.map { "\($0.name)=\($0.value)" }
         return pairs.isEmpty ? nil : pairs.joined(separator: "; ")
+    }
+}
+
+extension HTTPCookie {
+    /// `HTTPCookie` 没有现成的过期判断，`expiresDate == nil` 表示会话 cookie（不过期）。
+    var isStale: Bool {
+        guard let d = expiresDate else { return false }
+        return d < Date()
     }
 }
 
