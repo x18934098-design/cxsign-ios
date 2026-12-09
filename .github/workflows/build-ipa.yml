@@ -14,27 +14,29 @@ on:
   push:
     branches: [main, master]
 
-concurrency:
-  group: build-ipa
-  cancel-in-progress: true
+# 这里刻意不写 concurrency：cancel-in-progress 只会取消 in-progress 的任务，
+# 一堆 QUEUED 的旧 run 会一直占着同一个 group，新的 run 反而显示
+# "waiting for another serialized run to finish" 永远等不到 runner。
+# 改成「谁都能编译，但只有分支最新的那个 commit 允许发布产物」。
 
 permissions:
   contents: write
 
 jobs:
   build:
-    # macos-15 / macos-14 是 arm64 机型，macos-13 是 Intel 机型。
-    # 这批账号上两种镜像都可能长时间排队或被判 "not acquired"，
-    # 所以两个都跑，谁先拿到 runner 用谁。
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, macos-13]
-    runs-on: ${{ matrix.os }}
+    # 只用 macos-15（arm64 机型）；macos-13 已退役，排到也只会被取消。
+    runs-on: macos-15
     timeout-minutes: 60
 
     steps:
       - uses: actions/checkout@v4
+
+      - name: 判断是不是分支最新提交
+        id: latest
+        run: |
+          TIP=$(git ls-remote origin refs/heads/main | awk '{print $1}')
+          echo "tip=$TIP sha=$GITHUB_SHA"
+          if [ "$TIP" = "$GITHUB_SHA" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "ok=false" >> "$GITHUB_OUTPUT"; fi
 
       - name: 环境信息
         run: |
@@ -73,9 +75,9 @@ jobs:
         if: always()
         continue-on-error: true
         run: |
-          OUT="ci-error-${{ matrix.os }}.txt"
+          OUT="ci-error-macos-15.txt"
           {
-            echo "os: ${{ matrix.os }}"
+            echo "os: macos-15"
             echo "outcome: ${{ steps.build.outcome }}"
             echo ""
             echo "===== typecheck errors ====="
@@ -101,7 +103,7 @@ jobs:
           git push -f origin ci-logs
 
       - name: 打包未签名 ipa
-        if: steps.build.outcome == 'success'
+        if: steps.build.outcome == 'success' && steps.latest.outputs.ok == 'true'
         run: |
           APP="build/Build/Products/Release-iphoneos/ChaoxingSigner.app"
           test -d "$APP"
@@ -112,16 +114,16 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
 
       - uses: actions/upload-artifact@v4
-        if: steps.build.outcome == 'success'
+        if: steps.build.outcome == 'success' && steps.latest.outputs.ok == 'true'
         with:
-          name: ChaoxingSigner-unsigned-${{ matrix.os }}
+          name: ChaoxingSigner-unsigned
           path: ChaoxingSigner-unsigned.ipa
           if-no-files-found: error
 
       # 再发一份到 Release，链接在浏览器里点开就能下载：
       # https://github.com/x18934098-design/cxsign-ios/releases/download/ipa-latest/ChaoxingSigner-unsigned.ipa
       - name: 发布到 Release（免登录下载）
-        if: steps.build.outcome == 'success'
+        if: steps.build.outcome == 'success' && steps.latest.outputs.ok == 'true'
         continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
@@ -135,7 +137,7 @@ jobs:
       # 注意：仓库 .gitignore 里有 *.ipa，孤儿分支 + git add -A 会把它漏掉，
       # 所以这里用一个干净的临时仓库并 git add -f。
       - name: 发布 ipa 到 build-artifacts 分支
-        if: steps.build.outcome == 'success'
+        if: steps.build.outcome == 'success' && steps.latest.outputs.ok == 'true'
         continue-on-error: true
         run: |
           set -x
@@ -150,6 +152,6 @@ jobs:
           cp "$GITHUB_WORKSPACE/build.log" build-macos.log 2>/dev/null || true
           printf '# 未签名 ipa\n\n用 Sideloadly 自签安装（7 天有效期）。\n' > README.md
           git add -A -f
-          git commit -qm "build: ${{ matrix.os }} $(date -u +%Y%m%dT%H%M%SZ)"
+          git commit -qm "build: macos-15 $(date -u +%Y%m%dT%H%M%SZ)"
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" HEAD:build-artifacts
           git log --oneline -1
