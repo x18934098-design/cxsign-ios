@@ -114,6 +114,19 @@ jobs:
           path: ChaoxingSigner-unsigned.ipa
           if-no-files-found: error
 
+      # 再发一份到 Release，链接在浏览器里点开就能下载：
+      # https://github.com/x18934098-design/cxsign-ios/releases/download/ipa-latest/ChaoxingSigner-unsigned.ipa
+      - name: 发布到 Release（免登录下载）
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ipa-latest
+          name: 随地大小签 ipa（未签名）
+          body: 用 Sideloadly / AltStore 用自己的 Apple ID 自签，7 天有效期。
+          prerelease: true
+          files: ChaoxingSigner-unsigned.ipa
+
       # 把 ipa 放到 build-artifacts 分支，任何人都能直接下载（不需要登录 GitHub）。
       # 注意：仓库 .gitignore 里有 *.ipa，孤儿分支 + git add -A 会把它漏掉，
       # 所以这里用一个干净的临时仓库并 git add -f。
