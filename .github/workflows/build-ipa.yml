@@ -103,7 +103,7 @@ jobs:
           git push -f origin ci-logs
 
       - name: 打包未签名 ipa
-        if: steps.build.outcome == 'success' && steps.latest.outputs.ok == 'true'
+        if: steps.build.outcome == 'success'
         run: |
           APP="build/Build/Products/Release-iphoneos/ChaoxingSigner.app"
           test -d "$APP"
@@ -114,7 +114,7 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
 
       - uses: actions/upload-artifact@v4
-        if: steps.build.outcome == 'success' && steps.latest.outputs.ok == 'true'
+        if: steps.build.outcome == 'success'
         with:
           name: ChaoxingSigner-unsigned
           path: ChaoxingSigner-unsigned.ipa
@@ -123,7 +123,7 @@ jobs:
       # 再发一份到 Release，链接在浏览器里点开就能下载：
       # https://github.com/x18934098-design/cxsign-ios/releases/download/ipa-latest/ChaoxingSigner-unsigned.ipa
       - name: 发布到 Release（免登录下载）
-        if: steps.build.outcome == 'success' && steps.latest.outputs.ok == 'true'
+        if: steps.build.outcome == 'success'
         continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
@@ -137,7 +137,7 @@ jobs:
       # 注意：仓库 .gitignore 里有 *.ipa，孤儿分支 + git add -A 会把它漏掉，
       # 所以这里用一个干净的临时仓库并 git add -f。
       - name: 发布 ipa 到 build-artifacts 分支
-        if: steps.build.outcome == 'success' && steps.latest.outputs.ok == 'true'
+        if: steps.build.outcome == 'success'
         continue-on-error: true
         run: |
           set -x
